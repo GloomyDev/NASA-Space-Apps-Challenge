@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Exoplanets Predictor — KOI / TOI / K2 / UNIFIED</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { --bg:#0b0c10; --card:#0f172a; --ink:#e6f1ff; --muted:#9aa4b2; --line:#243447; --btn:#1f2937; --accent:#6ee7ff; --ok:#80ffb9; --bad:#ff9ea4; }
+    html,body { margin:0; padding:0; background:var(--bg); color:var(--ink); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .wrap { max-width:1100px; margin:24px auto; padding:0 16px; }
+    h1 { margin:0 0 6px; font-size:28px; }
+    .sub { color:var(--muted); margin-bottom:16px; }
+    .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+    .tabbtn { border:1px solid var(--line); background:var(--btn); color:var(--ink); padding:8px 12px; border-radius:10px; cursor:pointer; }
+    .tabbtn.active { outline:2px solid var(--accent); }
+    .card { border:1px solid var(--line); background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; }
+    .row { display:grid; grid-template-columns: 1fr 2fr; gap:10px; align-items:center; margin-bottom:10px; }
+    .grid { display:grid; grid-template-columns:1fr; gap:10px; }
+    label { color:var(--muted); font-size:0.95rem; }
+    input[type="text"] { width:100%; padding:10px; border-radius:10px; border:1px solid var(--line); background:#111827; color:var(--ink); }
+    .btn { border:1px solid var(--line); background:var(--btn); color:var(--ink); padding:10px 14px; border-radius:12px; cursor:pointer; }
+    .btn:hover { filter:brightness(1.1); }
+    .actions { display:flex; gap:8px; flex-wrap:wrap; }
+    .split { display:grid; grid-template-columns: 1.2fr 1fr; gap:14px; }
+    @media (max-width: 950px) { .split { grid-template-columns: 1fr; } .row { grid-template-columns:1fr; } }
+    .dropzone { border:2px dashed var(--line); border-radius:12px; padding:18px; text-align:center; color:var(--muted); background:#0b1220; }
+    .dropzone.drag { border-color:var(--accent); background:#0a182a; }
+    .result { padding:12px; background:#0b1220; border:1px solid #1f2a44; border-radius:12px; white-space:pre-wrap; }
+    .ok { color:var(--ok); } .bad { color:var(--bad); }
+    .hint { color:var(--muted); font-size:0.9rem; }
+    .pill { display:inline-block; padding:2px 8px; border:1px solid var(--line); border-radius:999px; margin-left:6px; font-size:0.85rem; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Exoplanets Predictor <span class="pill">KOI / TOI / K2 / UNIFIED</span></h1>
+    <div class="sub">Enter parameters manually or <b>drag & drop a CSV</b>. Switch models using the tabs.</div>
+
+    <div class="tabs">
+      <button class="tabbtn active" data-model="koi">KOI</button>
+      <button class="tabbtn" data-model="toi">TOI</button>
+      <button class="tabbtn" data-model="k2">K2</button>
+      <button class="tabbtn" data-model="unified">UNIFIED</button>
+    </div>
+
+    <div class="card">
+      <div class="hint">Current model: <b id="modelName">koi</b>. Features are loaded from static files <code>features_*.json</code>.</div>
+    </div>
+
+    <div class="split">
+      <!-- Manual -->
+      <div class="card">
+        <h3 style="margin-top:0;">Manual input</h3>
+        <div id="manualForm" class="grid"></div>
+        <div class="actions" style="margin-top:8px;">
+          <button id="predictBtn" class="btn">🔮 Predict</button>
+          <button id="resetBtn" class="btn">↺ Reset</button>
+        </div>
+        <div id="manualResult" class="result" style="margin-top:10px; display:none;"></div>
+      </div>
+
+      <!-- CSV -->
+      <div class="card">
+        <h3 style="margin-top:0;">CSV prediction</h3>
+        <div id="dz" class="dropzone">Drag & drop your CSV here, or click to select a file.</div>
+        <input id="fileInput" type="file" accept=".csv,text/csv" style="display:none;" />
+        <div class="actions" style="margin-top:8px;">
+          <button id="sendCsvBtn" class="btn">📤 Upload CSV</button>
+          <button id="clearCsvBtn" class="btn">🗑️ Remove file</button>
+        </div>
+        <div id="csvInfo" class="hint" style="margin-top:6px;"></div>
+        <div id="csvResult" class="result" style="margin-top:10px; display:none;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="hint">
+        • Common convention: <b>1 ≡ CONFIRMED</b>, <b>0 ≡ FALSE POSITIVE</b>.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== Static feature file paths (adjust if you serve from /static/)
+    const FEATURES_PATHS = {
+      koi: "../static/features_koi.json",
+      toi: "../static/features_toi.json",
+      k2:  "../static/features_k2.json",
+      unified: "../static/features_unified.json"
+    };
+
+    let CURRENT_MODEL = "koi";
+    let FEATURES = [];
+    let CSV_FILE = null;
+
+    const modelName   = document.getElementById("modelName");
+    const manualForm  = document.getElementById("manualForm");
+    const manualResult= document.getElementById("manualResult");
+    const predictBtn  = document.getElementById("predictBtn");
+    const resetBtn    = document.getElementById("resetBtn");
+
+    const dz          = document.getElementById("dz");
+    const fileInput   = document.getElementById("fileInput");
+    const sendCsvBtn  = document.getElementById("sendCsvBtn");
+    const clearCsvBtn = document.getElementById("clearCsvBtn");
+    const csvInfo     = document.getElementById("csvInfo");
+    const csvResult   = document.getElementById("csvResult");
+
+    function el(tag, attrs={}, children=[]) {
+      const e = document.createElement(tag);
+      for (const [k,v] of Object.entries(attrs)) {
+        if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+      }
+      children.forEach(c => e.appendChild(c));
+      return e;
+    }
+
+    function inputRow(name) {
+      const row = el("div", {class:"row"});
+      row.appendChild(el("label", {text:name}));
+      row.appendChild(el("input", {type:"text", name}));
+      return row;
+    }
+
+    function renderManualForm() {
+      manualForm.innerHTML = "";
+      FEATURES.forEach(col => manualForm.appendChild(inputRow(col)));
+    }
+
+    async function fetchFeaturesStatic(model) {
+      const path = FEATURES_PATHS[model];
+      const r = await fetch(path, {cache:"no-store"});
+      if (!r.ok) throw new Error(`Could not load ${path} (${r.status})`);
+      const data = await r.json();
+      // Support {"features":[...]} or a direct [...] list
+      const feats = Array.isArray(data) ? data : (data.features || []);
+      if (!Array.isArray(feats) || feats.length === 0) throw new Error("Empty or invalid features list");
+      FEATURES = feats;
+      renderManualForm();
+    }
+
+    function collectInputs() {
+      const inputs = {};
+      FEATURES.forEach(col => {
+        const el = document.querySelector(`input[name="${CSS.escape(col)}"]`);
+        inputs[col] = el ? el.value : "";
+      });
+      return inputs;
+    }
+
+    // Tabs
+    document.querySelectorAll(".tabbtn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        document.querySelectorAll(".tabbtn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        CURRENT_MODEL = btn.dataset.model;
+        modelName.textContent = CURRENT_MODEL;
+        manualResult.style.display = "none";
+        manualResult.textContent = "";
+        try { await fetchFeaturesStatic(CURRENT_MODEL); }
+        catch(e){ manualForm.innerHTML = `<div class="hint">Error: ${e.message}</div>`; }
+      });
+    });
+
+    // Manual prediction
+    predictBtn.addEventListener("click", async () => {
+      manualResult.style.display = "block";
+      manualResult.textContent = "Predicting...";
+      const payload = { inputs: collectInputs() };
+      try {
+        const r = await fetch(`/predict?model=${encodeURIComponent(CURRENT_MODEL)}`, {
+          method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json();
+        const cls = data.prediction === 1 ? "ok" : "bad";
+        manualResult.innerHTML =
+          `Prediction: <b class="${cls}">${data.label ?? data.prediction}</b> (class=${data.prediction})\n` +
+          (data.probability_confirmed != null ? `Probability of CONFIRMED: ${(data.probability_confirmed*100).toFixed(2)}%` : ``);
+      } catch (e) {
+        manualResult.textContent = "Prediction error: " + e.message;
+      }
+    });
+
+    resetBtn.addEventListener("click", () => {
+      document.querySelectorAll("#manualForm input[type=text]").forEach(i => i.value = "");
+      manualResult.style.display = "none";
+      manualResult.textContent = "";
+    });
+
+    // CSV dropzone
+    function setCsvInfo(msg) { csvInfo.textContent = msg; }
+    function setCsvResult(objOrMsg) {
+      csvResult.style.display = "block";
+      csvResult.textContent = typeof objOrMsg === "string" ? objOrMsg : JSON.stringify(objOrMsg, null, 2);
+    }
+    function clearCsv() {
+      CSV_FILE = null; setCsvInfo("No file selected."); csvResult.style.display = "none"; csvResult.textContent = ""; fileInput.value = "";
+    }
+    dz.addEventListener("click", () => fileInput.click());
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("drag"); const f = e.dataTransfer.files?.[0]; if (f){ CSV_FILE=f; setCsvInfo(`File: ${f.name} (${Math.round(f.size/1024)} KB)`);} });
+    fileInput.addEventListener("change", () => { const f = fileInput.files?.[0]; if (f){ CSV_FILE=f; setCsvInfo(`File: ${f.name} (${Math.round(f.size/1024)} KB)`);} });
+    document.getElementById("sendCsvBtn").addEventListener("click", async () => {
+      if (!CSV_FILE) { setCsvResult("Please select or drop a CSV first."); return; }
+      setCsvResult("Uploading CSV…");
+      const fd = new FormData(); fd.append("file", CSV_FILE, CSV_FILE.name);
+      try {
+        const r = await fetch(`/predict_csv?model=${encodeURIComponent(CURRENT_MODEL)}`, { method:"POST", body: fd });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json(); setCsvResult(data);
+      } catch (e) { setCsvResult("CSV upload error: " + e.message); }
+    });
+    document.getElementById("clearCsvBtn").addEventListener("click", clearCsv);
+
+    // Init
+    (async function init(){
+      clearCsv();
+      try { await fetchFeaturesStatic(CURRENT_MODEL); }
+      catch(e){ manualForm.innerHTML = `<div class="hint">Initial load error: ${e.message}</div>`; }
+    })();
+  </script>
+</body>
+</html>

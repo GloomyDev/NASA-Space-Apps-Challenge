@@ -1,0 +1,15 @@
+{
+  "features": [
+    "period_days",
+    "planet_radius_rearth",
+    "insolation_flux",
+    "eq_temperature_K",
+    "transit_duration_h",
+    "transit_depth_ppm",
+    "stellar_teff_K",
+    "stellar_radius_rsun",
+    "stellar_logg_cgs",
+    "ra_deg",
+    "dec_deg"
+  ]
+}
